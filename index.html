@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Specchio reale (non invertito)</title>
+<meta name="claude:search" content="Specchio reale non invertito con la webcam: mostra l’immagine come la vede chi ti sta di fronte, anche accanto alla vista a specchio. Si regolano luce, colore, nitidezza e zoom. Si congela un fotogramma e lo si salva in PNG. Interfaccia scura, noto anche come true mirror.">
+<style>
+:root{color-scheme:dark;--bg:#0f161d;--panel:#18222c;--line:#2c3b49;--text:#e9f0f5;--muted:#9fb0bf;--glass:#a9d8e8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+header,main{max-width:1200px;margin:0 auto}
+h1{font:500 1.9rem/1.2 "Iowan Old Style",Palatino,Georgia,serif;margin:0}
+header p{margin:4px 0 16px;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{background:#000;border:1px solid var(--line);border-radius:18px;min-height:280px;display:grid;place-items:center;overflow:hidden;position:relative}
+.wrap{position:relative;line-height:0}
+canvas{display:block;max-width:100%;max-height:72vh;width:auto;height:auto}
+.tag{position:absolute;top:8px;background:#000a;padding:4px 10px;border-radius:99px;font:13px/1.4 system-ui}
+#tl{left:8px}#tr{right:8px}.tag:empty{display:none}
+#msg,#count{position:absolute;text-align:center;padding:24px;max-width:460px}
+#count{font-size:6rem;text-shadow:0 2px 12px #000;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 14px;min-height:42px;max-width:100%}
+button{cursor:pointer}
+button[aria-pressed=true],.primary{background:var(--glass);border-color:var(--glass);color:#0b1a22;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--glass);outline-offset:2px}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+label{display:block;margin-bottom:12px}
+label span{display:flex;justify-content:space-between;gap:8px}
+output{color:var(--muted);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--glass)}
+aside select,aside>button{width:100%}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:14px}
+summary{cursor:pointer;color:var(--text)}
+video{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Specchio reale</h1>
+  <p>Vediti come ti vede chi ti sta di fronte. Il video resta sul tuo dispositivo.</p>
+</header>
+<main>
+  <section>
+    <div class="stage">
+      <div class="wrap"><canvas id="cv" width="0" height="0" aria-label="Immagine della fotocamera"></canvas><span class="tag" id="tl"></span><span class="tag" id="tr"></span></div>
+      <div id="msg" role="status"><p id="msgText">La fotocamera è spenta.</p><button class="primary" id="startBtn">Attiva fotocamera</button></div>
+      <div id="count" aria-live="assertive"></div>
+    </div>
+    <div class="row" id="modes">
+      <button data-m="0" aria-pressed="true">Vista reale</button>
+      <button data-m="1" aria-pressed="false">Specchio</button>
+      <button data-m="2" aria-pressed="false">Affiancate</button>
+      <button data-m="3" aria-pressed="false">Divisorio</button>
+    </div>
+    <label id="splitBox" hidden><span>Posizione del divisorio (puoi anche trascinare sull’immagine)</span><input type="range" id="split" min="0" max="100" value="50"></label>
+    <div class="row">
+      <button class="primary" id="shoot" disabled>Scatta / Congela</button>
+      <button id="resume" disabled>Riprendi live</button>
+      <button id="save" disabled>Scarica PNG</button>
+      <select id="timer" aria-label="Autoscatto"><option value="0">Subito</option><option value="3">Tra 3 s</option><option value="10">Tra 10 s</option></select>
+    </div>
+    <p id="saveNote" role="status" hidden></p>
+  </section>
+  <aside>
+    <label>Fotocamera<select id="cams" disabled></select></label>
+    <label><input type="checkbox" id="src"> La mia camera è già specchiata (correggi)</label>
+    <div id="sliders"></div>
+    <button id="reset">Reset valori neutri</button>
+    <details open>
+      <summary>Limiti rispetto all’occhio nudo</summary>
+      <p><b>Distanza.</b> La prospettiva dipende da quanto sei lontano: da vicino il naso sembra più grande e le orecchie più piccole. Lo zoom da solo non corregge nulla. Mettiti a 1,5–2 m, poi ingrandisci.</p>
+      <p><b>Ottica.</b> I grandangoli stirano i bordi: resta al centro, con la camera all’altezza degli occhi.</p>
+      <p><b>Colore.</b> Bilanciamento del bianco, esposizione automatica e schermo alterano incarnato e ombre. Usa una luce diffusa, di fronte a te.</p>
+      <p><b>Percezione.</b> Un’immagine piatta non equivale a due occhi che ti osservano dal vivo, in movimento.</p>
+      <p><b>Verifica.</b> Mostra un foglio scritto: in Vista reale si deve leggere, nello Specchio appare al contrario. Se succede l’opposto, attiva la correzione qui sopra.</p>
+    </details>
+  </aside>
+</main>
+<video id="video" playsinline muted autoplay></video>
+<script>
+const $=id=>document.getElementById(id);
+const video=$('video'),cv=$('cv'),cams=$('cams');
+let mode=0,frozen=false,vw=0,vh=0,stream=null,busy=false,request=0;
+
+const SLIDERS=[['br','Luminosità',50,150,1,100],['ct','Contrasto',50,150,1,100],['sat','Saturazione',0,200,1,100],
+ ['temp','Temperatura (fredda ↔ calda)',-100,100,1,0],['sharp','Nitidezza / dettaglio',0,100,1,0],['zoom','Zoom digitale',100,300,5,100]];
+$('sliders').innerHTML=SLIDERS.map(([id,n,a,b,s,d])=>`<label><span>${n}<output id="o_${id}"></output></span><input type="range" id="${id}" min="${a}" max="${b}" step="${s}" value="${d}"></label>`).join('');
+function labels(){
+  for(const [id] of SLIDERS){
+    const v=+$(id).value;
+    $('o_'+id).textContent=id==='zoom'?(v/100).toFixed(2)+'×':(id==='temp'||id==='sharp')?v:v+'%';
+  }
+}
+$('sliders').oninput=labels;
+$('reset').onclick=()=>{for(const s of SLIDERS)$(s[0]).value=s[5];labels()};
+labels();
+
+/* WebGL: un solo passaggio sulla GPU per ribaltamento, zoom e colore */
+const gl=cv.getContext('webgl',{preserveDrawingBuffer:true});
+const U={};
+function initGL(){
+  const VS='attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
+  const FS=`
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+  #else
+  precision mediump float;
+  #endif
+  varying vec2 v;uniform sampler2D t;uniform vec2 px;uniform int mode;
+  uniform float split,src,zoom,br,ct,sat,temp,sharp,lw;
+  void main(){
+    vec2 uv=v;float mir=0.;
+    if(mode==1) mir=1.;
+    if(mode==2){mir=step(.5,v.x);uv.x=fract(v.x*2.);}
+    if(mode==3) mir=step(split,v.x);
+    if(abs(mir-src)>.5) uv.x=1.-uv.x;
+    uv=(uv-.5)/zoom+.5;
+    vec3 c=texture2D(t,uv).rgb;
+    vec3 n=texture2D(t,uv+vec2(px.x,0.)).rgb+texture2D(t,uv-vec2(px.x,0.)).rgb
+          +texture2D(t,uv+vec2(0.,px.y)).rgb+texture2D(t,uv-vec2(0.,px.y)).rgb;
+    c+=sharp*(4.*c-n);
+    c*=vec3(1.+.2*temp,1.,1.-.2*temp)*br;
+    c=(c-.5)*ct+.5;
+    c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,sat);
+    if(mode==3&&abs(v.x-split)<lw) c=vec3(1.);
+    if(mode==2&&abs(v.x-.5)<lw) c=vec3(1.);
+    gl_FragColor=vec4(clamp(c,0.,1.),1.);
+  }`;
+  const prog=gl.createProgram();
+  for(const [type,code] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){
+    const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);gl.attachShader(prog,s);
+  }
+  gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS)) return false;
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const p=gl.getAttribLocation(prog,'p');
+  gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  for(const [k,x] of [[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])
+    gl.texParameteri(gl.TEXTURE_2D,k,x);
+  for(const n of ['px','mode','split','src','zoom','br','ct','sat','temp','sharp','lw']) U[n]=gl.getUniformLocation(prog,n);
+  return true;
+}
+const glOk=gl&&initGL();
+
+function draw(){
+  if(!glOk) return;
+  if(!frozen&&video.readyState>=2&&video.videoWidth){
+    vw=video.videoWidth;vh=video.videoHeight;
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);
+  }
+  if(!vw) return;
+  const w=mode===2?vw*2:vw;
+  if(cv.width!==w||cv.height!==vh){cv.width=w;cv.height=vh}
+  gl.viewport(0,0,w,vh);
+  gl.uniform2f(U.px,1/vw,1/vh);
+  gl.uniform1i(U.mode,mode);
+  gl.uniform1f(U.split,$('split').value/100);
+  gl.uniform1f(U.src,$('src').checked?1:0);
+  gl.uniform1f(U.lw,w/700/w);
+  for(const [id] of SLIDERS) gl.uniform1f(U[id],$(id).value/100);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+}
+(function loop(){draw();requestAnimationFrame(loop)})();
+
+/* Fotocamera */
+const ERRORS={
+  NotAllowedError:'Permesso negato. Consenti la fotocamera nelle impostazioni del sito e del sistema, poi riprova.',
+  SecurityError:'Il browser ha bloccato la fotocamera per motivi di sicurezza. Apri la pagina da https:// o localhost.',
+  NotFoundError:'Nessuna fotocamera trovata. Collegane una e riprova.',
+  NotReadableError:'La fotocamera è occupata o non risponde. Chiudi le altre app che la usano e riprova.',
+  OverconstrainedError:'La fotocamera scelta non è disponibile. Riprova o selezionane un’altra.'
+};
+if(window.claude?.use) ERRORS.NotAllowedError+=' Se è già consentita, è questa visualizzazione a bloccarla: usa il file index.html in un browser.';
+function message(text){
+  $('msg').hidden=!text;$('msgText').textContent=text;$('startBtn').textContent='Riprova';
+}
+function setFrozen(f){
+  frozen=f;
+  $('shoot').disabled=f||!stream;$('resume').disabled=!f||!stream;$('save').disabled=!f;
+}
+async function start(id){
+  if(!glOk) return message('Questo browser non supporta WebGL: prova una versione recente di Chrome, Edge, Firefox o Safari.');
+  if(!navigator.mediaDevices?.getUserMedia)
+    return message('Webcam non accessibile. Apri il file in un browser aggiornato, da https:// o http://localhost.');
+  const mine=++request;
+  stream?.getTracks().forEach(t=>t.stop());stream=null;setFrozen(false);
+  message('In attesa del permesso per la fotocamera…');
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:1920},height:{ideal:1080},...(id?{deviceId:{exact:id}}:{facingMode:'user'})}});
+    if(mine!==request) return s.getTracks().forEach(t=>t.stop());
+    stream=s;video.srcObject=s;await video.play();
+    const track=s.getVideoTracks()[0];
+    track.onended=()=>{message('La fotocamera si è disconnessa.');$('shoot').disabled=true};
+    const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    cams.replaceChildren(...list.map((d,i)=>new Option(d.label||'Fotocamera '+(i+1),d.deviceId)));
+    cams.value=track.getSettings().deviceId;cams.disabled=list.length<2;
+    message('');setFrozen(false);
+  }catch(e){
+    if(mine===request) message(ERRORS[e.name]||'Impossibile avviare la fotocamera ('+e.name+').');
+  }
+}
+$('startBtn').onclick=()=>start();
+cams.onchange=()=>start(cams.value);
+
+/* Modalità e divisorio */
+function setMode(m){
+  mode=m;
+  document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.m===m));
+  $('splitBox').hidden=m!==3;
+  cv.style.touchAction=m===3?'none':'auto';
+  $('tl').textContent=m===1?'Specchio':'Reale';
+  $('tr').textContent=m>1?'Specchio':'';
+}
+$('modes').onclick=e=>{if(e.target.dataset.m)setMode(+e.target.dataset.m)};
+setMode(0);
+function drag(e){
+  if(mode!==3||(e.type==='pointermove'&&!e.buttons)) return;
+  if(e.type==='pointerdown') cv.setPointerCapture(e.pointerId);
+  const r=cv.getBoundingClientRect();
+  $('split').value=Math.round((e.clientX-r.left)/r.width*100);
+}
+cv.onpointerdown=cv.onpointermove=drag;
+
+/* Fermo immagine */
+async function shoot(){
+  if(busy||frozen||!stream||!vw) return;
+  busy=true;$('shoot').disabled=true;
+  const current=stream;
+  for(let s=+$('timer').value;s>0;s--){$('count').textContent=s;await new Promise(r=>setTimeout(r,1000))}
+  $('count').textContent='';busy=false;
+  if(current!==stream) return setFrozen(false);
+  draw();setFrozen(true);
+}
+$('shoot').onclick=shoot;
+$('resume').onclick=()=>setFrozen(false);
+/* Salvataggio: nell'artifact usa la capability downloads, nel file locale un link */
+let downloads=null;
+if(window.claude?.use){
+  $('save').hidden=true;
+  window.claude.use('downloads').then(d=>{downloads=d;$('save').hidden=!d});
+}
+function note(text){$('saveNote').textContent=text;$('saveNote').hidden=!text}
+$('save').onclick=()=>{
+  draw();
+  cv.toBlob(async blob=>{
+    const filename='specchio-reale-'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.png';
+    note('');
+    if(downloads){
+      try{await downloads.save({filename,data:blob})}
+      catch(e){
+        if(e.code==='declined') return;
+        if(e.code==='rate_limited') return note('Un salvataggio è già in attesa: riprova tra poco.');
+        $('save').hidden=true;
+        note('Qui non è possibile salvare il PNG: apri la pagina in un browser o su un computer.');
+      }
+      return;
+    }
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=filename;
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  },'image/png');
+};
+document.onkeydown=e=>{
+  if(e.code!=='Space'||e.target.closest('button,input,select,summary')) return;
+  e.preventDefault();frozen?setFrozen(!stream):shoot();
+};
+</script>
+</body>
+</html>
